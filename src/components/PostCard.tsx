@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PostView } from "@/lib/feed";
 import { api, compact, timeAgo, timeLeft } from "@/lib/client";
 import { MAX_VIDEO_SECONDS } from "@/lib/config";
+import { getMomentFile, releaseMomentFile } from "@/lib/media-cache";
 import Avatar from "./Avatar";
 import { BookmarkIcon, CommentIcon, FlagIcon, HeartIcon, MuteIcon, PlayIcon, ShareIcon } from "./Icons";
 
@@ -39,6 +40,9 @@ export default function PostCard({
   const [active, setActive] = useState(false);
   // Only load a video when it is on screen or the next one down (saves data and storage transfer).
   const [near, setNear] = useState(false);
+  // Address of the moment's file: a copy kept on the phone after the first watch (free to rewatch).
+  const [fileSrc, setFileSrc] = useState("");
+  const wanted = near || active;
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(preferMuted);
   const [liked, setLiked] = useState(post.likedByMe);
@@ -64,6 +68,28 @@ export default function PostCard({
     viewSent.current = true;
     api(`/api/posts/${post.id}/view`, { completed }).catch(() => {});
   }
+
+  useEffect(() => {
+    if (!wanted) return;
+    let cancelled = false;
+    let got = false;
+    getMomentFile(post.mediaUrl).then((src) => {
+      got = true;
+      if (cancelled) releaseMomentFile(post.mediaUrl);
+      else setFileSrc(src);
+    });
+    return () => {
+      cancelled = true;
+      setFileSrc("");
+      if (got) releaseMomentFile(post.mediaUrl);
+    };
+  }, [wanted, post.mediaUrl]);
+
+  // Start playing as soon as the file is ready, if the moment is on screen.
+  useEffect(() => {
+    const v = video.current;
+    if (v && fileSrc && active && !paused) v.play().catch(() => {});
+  }, [fileSrc, active, paused]);
 
   // Play when mostly on screen.
   useEffect(() => {
@@ -216,19 +242,19 @@ export default function PostCard({
         {post.mediaType === "video" ? (
           <video
             ref={video}
-            src={near || active ? post.mediaUrl : undefined}
+            src={fileSrc || undefined}
             poster={post.thumbUrl || undefined}
             className="absolute inset-0 h-full w-full object-contain"
             loop
             playsInline
             muted={muted}
-            preload={near || active ? "auto" : "none"}
+            preload={fileSrc ? "auto" : "none"}
             onClick={togglePlay}
             onTimeUpdate={onTimeUpdate}
           />
         ) : (
           <img
-            src={near || active ? post.mediaUrl : post.thumbUrl || undefined}
+            src={fileSrc || post.thumbUrl || undefined}
             alt={post.caption || "Photo"}
             className="absolute inset-0 h-full w-full object-contain"
           />

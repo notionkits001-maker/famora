@@ -13,7 +13,7 @@ This is the first website version (the MVP): a mobile-first web app that works o
 | Accounts | Our own login system (username/email + password), 18+ date-of-birth check, city, sessions that last 30 days |
 | Moments | Everything is a **Moment**: a photo or a video (up to 30 seconds) that everyone can see and that **disappears after 24 hours**. Its file is deleted from storage automatically. Up to 10 moments per person per day |
 | Phone shrinking | The phone shrinks videos (720p, about 1 Mbps, first 30 seconds: a 30-second moment is about 4 MB) and photos (1080px JPEG) **before** uploading, and makes a tiny preview picture for grids. If a phone can't shrink a video, the original is uploaded and the server cuts it to 30 seconds |
-| Feed | Full-screen swipe feed. Every moment is shown to everybody: moments you haven't seen yet come first, newest first. Only the video on screen and the next one are loaded |
+| Feed | Full-screen swipe feed. Every moment is shown to everybody: moments you haven't seen yet come first, newest first. Only the video on screen and the next one are loaded. Each phone keeps a copy of moments it has watched (deleted after ~26 hours), so **rewatching uses no data transfer** |
 | Interactions | Like, comment, save, share, follow, report |
 | Safety | Claude Haiku (AI) checks every upload and every new profile photo in a few seconds. The AI **never removes anything, gives strikes, or messages users**: anything it flags is hidden and waits in your review queue · 3 reports pause a post · only posts **you** reject count as strikes. Strikes **never ban anyone automatically**; only your Ban button does |
 | Pages | Profile (posts, saved, stats), Explore + people search, Notifications, City leaderboard, Edit profile, Community rules |
@@ -105,6 +105,7 @@ src/lib/auth.ts               login system
 src/lib/storage.ts            Vercel Blob / Cloudflare R2 / local file storage
 src/lib/moments.ts            24-hour moments, file clean-up, daily limit, storage meter
 src/lib/shrink.ts             phone-side shrinking of videos and photos, preview pictures
+src/lib/media-cache.ts        phone keeps watched moments, so rewatching is free
 src/app/(app)/...             logged-in pages (feed, upload, profile, admin…)
 src/app/(auth)/...            login, signup, community rules
 src/app/api/...               backend endpoints
