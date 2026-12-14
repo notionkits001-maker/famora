@@ -1,26 +1,50 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-brand: #7c3aed;
+  --color-brand-dark: #5b21b6;
+  --color-accent: #f59e0b;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #ffffff;
+  color: #111827;
+}
+
+.brand-gradient {
+  background-image: linear-gradient(135deg, #7c3aed 0%, #db2777 55%, #f59e0b 100%);
+}
+
+.brand-text {
+  background-image: linear-gradient(135deg, #7c3aed 0%, #db2777 55%, #f59e0b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Full-screen swipe feed */
+.feed-scroll {
+  scroll-snap-type: y mandatory;
+  overscroll-behavior-y: contain;
+}
+.feed-item {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before {
+    border-color: #e5e7eb;
+  }
 }
