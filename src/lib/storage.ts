@@ -101,13 +101,6 @@ export function mediaUrl(key: string) {
   return `/api/media/${key}`;
 }
 
-/** Full URL (with domain) — needed when telling Grok Bot where the file is. */
-export function absoluteMediaUrl(key: string) {
-  const url = mediaUrl(key);
-  if (url.startsWith("http")) return url;
-  return `${(process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "")}${url}`;
-}
-
 // ---------------------------------------------------------------------------
 // Moving files in and out of storage (used to cut long videos)
 // ---------------------------------------------------------------------------

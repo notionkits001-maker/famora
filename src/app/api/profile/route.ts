@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if (website && !/^https?:\/\//i.test(website)) website = `https://${website}`;
   if (website && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(website)) return fail("That website link doesn't look right.");
 
-  // New profile photos are checked by Grok Bot before anyone sees them.
+  // New profile photos are checked by the AI (Claude Haiku) before anyone sees them.
   let pendingAvatar: string | null = null;
   if (body.avatarKey) {
     if (!isSafeKey(body.avatarKey) || !body.avatarKey.startsWith(`u${user.id}/`) || !/\.(jpg|png|webp)$/.test(body.avatarKey))

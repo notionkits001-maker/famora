@@ -14,7 +14,7 @@ This is the first website version (the MVP): a mobile-first web app that works o
 | Posting | Upload photos (10 MB) and videos (up to 100 MB). Longer videos are **automatically cut to the first 30 seconds** and the long original is deleted, to save storage |
 | Feed | Full-screen swipe feed. At launch every post is shown to everybody: posts you haven't seen yet come first, newest first |
 | Interactions | Like, comment, save, share, follow, report |
-| Safety | Grok Bot checks every upload and every new profile photo. Grok **never removes anything, gives strikes, or messages users**: anything it flags is hidden and waits in your review queue · 3 reports pause a post · only posts **you** reject count as strikes. Strikes **never ban anyone automatically**; only your Ban button does |
+| Safety | Claude Haiku (AI) checks every upload and every new profile photo in a few seconds. The AI **never removes anything, gives strikes, or messages users**: anything it flags is hidden and waits in your review queue · 3 reports pause a post · only posts **you** reject count as strikes. Strikes **never ban anyone automatically**; only your Ban button does |
 | Pages | Profile (posts, saved, stats), Explore + people search, Notifications, City leaderboard, Edit profile, Community rules |
 | Admin | Review queue with Approve / Reject / Ban, plus quick numbers |
 
@@ -36,7 +36,7 @@ Open **http://localhost:3000**, sign up with the email you put in `ADMIN_EMAILS`
 While testing:
 - The database is built in, so there's nothing to install. Data is saved in the `.data` folder.
 - Photos and videos are saved in `.data/uploads` (no Cloudflare needed yet).
-- Grok Bot isn't connected, so **every new post and profile photo waits in your Review queue** (shield icon). Approve it and it goes live.
+- The AI check isn't set up (no `ANTHROPIC_API_KEY`), so **every new post and profile photo waits in your Review queue** (shield icon). Approve it and it goes live.
 
 > The built-in database is for testing only. Stop the app with Ctrl+C (don't force-kill it), or recent changes may be lost. Use real PostgreSQL when you go live.
 
@@ -49,11 +49,11 @@ While testing:
 | Website hosting | Railway, Render, or a small VPS with servers in Mumbai | ₹500–₹2,000/month |
 | Database | PostgreSQL from Neon, Supabase, Railway, or your host | free tier → ₹1,000/month |
 | Photo/video storage | Cloudflare R2 | under ₹500/month at launch |
-| Moderation | Grok Bot (SuperGrok Heavy or Cursor plan) | your subscription |
+| Moderation | Claude Haiku via Anthropic API | about $0.40 per 1,000 video checks (estimate) |
 | Domain | famora.in / famora.app | ₹800–₹1,500/year |
 
 Then set these in your host's environment settings (see `.env.example` for each one):
-`APP_URL`, `DATABASE_URL`, `DATABASE_SSL`, `ADMIN_EMAILS`, the `R2_…` values, `GROK_BOT_WEBHOOK_URL`, `GROK_BOT_WEBHOOK_KEY`, `MODERATION_CALLBACK_SECRET`, `REVIEW_AI_APPROVALS`.
+`APP_URL`, `DATABASE_URL`, `DATABASE_SSL`, `ADMIN_EMAILS`, the `R2_…` values, `ANTHROPIC_API_KEY`, `REVIEW_AI_APPROVALS`.
 
 Build and start commands:
 
@@ -87,46 +87,23 @@ The database tables are created automatically the first time the app starts.
 
 ---
 
-## 4. Connect Grok Bot (automatic checking)
+## 4. Turn on the AI check (Claude Haiku)
 
-How it works: on every upload and every new profile photo, Famora sends Grok Bot a webhook with the file's link. Grok Bot looks at it and sends its decision back to Famora.
+How it works: right after every upload and every new profile photo, Famora sends a few frames (and the caption) to Claude Haiku through the Anthropic API. The answer comes back in a few seconds.
 
-1. In the Grok Bot app, create a **routine** called "Famora moderator".
-2. **Add trigger → Webhook.** Copy the URL into `GROK_BOT_WEBHOOK_URL` and the key into `GROK_BOT_WEBHOOK_KEY`.
-3. Paste this as the routine's instruction:
+1. Go to **platform.claude.com** (Anthropic Console), sign in, and add some credit under **Billing**.
+2. Open **API keys → Create key**, name it "Famora", and copy it.
+3. In Vercel: **Project → Settings → Environment Variables**, add `ANTHROPIC_API_KEY` with that key, then redeploy.
+4. Upload a test photo. It should go live (or land in your Review queue) within a few seconds.
 
-```
-You are the content moderator for Famora, a social video app for adults (18+) in India.
-Each time this routine runs you receive JSON. "event" is either "famora.upload" (a post)
-or "famora.profile_photo" (a new profile photo). It also has mediaType, mediaUrl, caption,
-callbackUrl and callbackToken, plus postId (for posts) or userId and photoId (for profile photos).
+**Cost:** Haiku 5.5 is priced per token. Checking a video (5 small frames + caption) is roughly 3,500 tokens, about **$0.0004 per video, or around $0.40 per 1,000 uploads** (an estimate; photos cost less). Set a monthly spend limit in the Console to stay safe.
 
-1. Open mediaUrl and look at the photo, or at several moments of the video. Read the caption.
-2. Decide:
-   - UNSAFE: any nudity, sexual acts, sexual poses or gestures, sexualised focus on body parts,
-     sexual text or links to adult sites, graphic violence, hate, OR any sexual/suggestive content
-     involving someone who might be under 18.
-   - UNSURE: borderline (swimwear, revealing dance, blurry or unclear content).
-   - SAFE: everything else.
-3. Send an HTTP POST to callbackUrl with header "Content-Type: application/json".
-   For a post, the body is:
-   {"postId": <postId>, "callbackToken": "<callbackToken>", "decision": "SAFE" | "UNSAFE" | "UNSURE", "reason": "<short reason>"}
-   For a profile photo, the body is:
-   {"userId": <userId>, "photoId": "<photoId>", "callbackToken": "<callbackToken>", "decision": "SAFE" | "UNSAFE" | "UNSURE", "reason": "<short reason>"}
-Do nothing else. Never post, share or save the media anywhere.
-```
-
-4. Upload a test photo and change your profile photo on Famora. Check that both go live (or land in the Review queue) within a minute or two.
-
-**What Grok's answers do (posts and profile photos):** SAFE: it goes live. UNSAFE or UNSURE: nothing happens to the user (no removal, no strike, no message). It stays hidden and waits in your Review queue with Grok's reason, and you decide. Only your Reject counts as a strike, and strikes never ban anyone automatically. Only your Ban button bans.
+**What the AI's answers do (posts and profile photos):** SAFE: it goes live. UNSAFE or UNSURE: nothing happens to the user (no removal, no strike, no message). It stays hidden and waits in your Review queue with the AI's reason, and you decide. Only your Reject counts as a strike, and strikes never ban anyone automatically. Only your Ban button bans.
 
 **Safety nets built in:**
-- If Grok Bot isn't set up, can't be reached, or answers with something unexpected, the post or photo goes to **your Review queue**. Nothing unchecked is published for new creators.
-- With `REVIEW_AI_APPROVALS=true`, every post Grok approves also appears in your queue so you can double-check during the first weeks.
-- The callback only works with a token tied to that exact post or photo, so nobody else can approve them.
-- Grok Bot is in beta. If it ever stops to ask you for approval before sending the result, the post simply waits in your queue.
-
----
+- If the AI isn't set up, fails, or answers with something unexpected, the post or photo goes to **your Review queue**. Nothing unchecked is published for new creators.
+- With `REVIEW_AI_APPROVALS=true`, every post the AI approves also appears in your queue so you can double-check during the first weeks.
+- To try a different Claude model, set `ANTHROPIC_MODEL` (default `claude-haiku-5-5`).
 
 ## 5. Video cutting
 
@@ -144,7 +121,8 @@ All the main numbers are in **`src/lib/config.ts`**: cities, report limits, uplo
 db/schema.sql                 database tables
 src/lib/config.ts             all the rules and limits
 src/lib/feed.ts               feed, views, likes, comments, reports, leaderboard
-src/lib/moderation.ts         Grok Bot webhooks (posts + profile photos), AI decisions, strikes, bans
+src/lib/moderation.ts         AI decisions, review queue, strikes, bans
+src/lib/ai-check.ts           Claude Haiku safety check (frames + caption → SAFE / UNSAFE / UNSURE)
 src/lib/auth.ts               login system
 src/lib/storage.ts            Cloudflare R2 / local file storage
 src/app/(app)/...             logged-in pages (feed, upload, profile, admin…)

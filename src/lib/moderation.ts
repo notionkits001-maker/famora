@@ -1,45 +1,21 @@
 import "server-only";
-import crypto from "node:crypto";
 import { query, queryOne } from "./db";
-import { absoluteMediaUrl } from "./storage";
 import { APPROVALS_TO_TRUST } from "./config";
+import { aiCheckEnabled, checkMedia, type AiDecision } from "./ai-check";
 
 /**
  * Moderation flow
  *
- * 1. A post is created -> sendForReview() sends a webhook to your Grok Bot routine.
- * 2. Grok Bot checks the photo/video and POSTs its decision to /api/moderation/callback.
- * 3. applyAiDecision(): SAFE -> publish. UNSAFE or UNSURE -> hidden, waits in the admin queue
+ * 1. A post is created -> sendForReview() asks Claude Haiku to check it (a few seconds).
+ * 2. applyAiDecision(): SAFE -> publish. UNSAFE or UNSURE -> hidden, waits in the admin queue
  *    (the AI never removes posts, gives strikes or messages the creator; you decide).
- * 4. Anything the bot can't handle (not set up, error, no answer) lands in the admin queue.
+ * 3. If the AI isn't set up (no ANTHROPIC_API_KEY) or fails, the post waits in the admin queue.
  *
  * REVIEW_AI_APPROVALS=true (recommended for the first weeks) also puts every AI-approved
  * post in the admin queue so you can double-check it, while it stays live.
  */
 
-export type AiDecision = "SAFE" | "UNSAFE" | "UNSURE";
-
-function callbackSecret() {
-  const secret = process.env.MODERATION_CALLBACK_SECRET;
-  if (!secret || secret === "change-me-to-a-long-random-string") {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("Set MODERATION_CALLBACK_SECRET to a long random value before going live.");
-    }
-    return "dev-only-change-me";
-  }
-  return secret;
-}
-
-/** A token tied to one post, so the bot can only answer for the post it was asked about. */
-export function callbackToken(postId: number) {
-  return crypto.createHmac("sha256", callbackSecret()).update(`post:${postId}`).digest("hex");
-}
-
-export function verifyCallbackToken(postId: number, token: string) {
-  const expected = Buffer.from(callbackToken(postId));
-  const given = Buffer.from(token || "");
-  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
-}
+export type { AiDecision };
 
 async function notify(userId: number, kind: string, message: string, postId?: number) {
   await query(`INSERT INTO notifications (user_id, kind, message, post_id) VALUES ($1, $2, $3, $4)`, [
@@ -54,39 +30,24 @@ async function toAdminQueue(postId: number, note: string) {
   await query(`UPDATE posts SET needs_admin = TRUE, moderation_note = $2 WHERE id = $1`, [postId, note]);
 }
 
-/** Step 1: ask Grok Bot to check a new post. */
+/** Step 1: ask Claude Haiku to check a new post. */
 export async function sendForReview(post: {
   id: number;
   media_type: string;
   media_key: string;
   caption: string;
 }) {
-  const url = process.env.GROK_BOT_WEBHOOK_URL;
-  const key = process.env.GROK_BOT_WEBHOOK_KEY;
-  if (!url || !key) {
-    await toAdminQueue(post.id, "Grok Bot is not set up yet — please review manually.");
+  if (!aiCheckEnabled()) {
+    await toAdminQueue(post.id, "AI check is not set up yet (no ANTHROPIC_API_KEY) — please review manually.");
     return;
   }
-
-  const appUrl = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event: "famora.upload",
-        postId: post.id,
-        mediaType: post.media_type,
-        mediaUrl: absoluteMediaUrl(post.media_key),
-        caption: post.caption,
-        callbackUrl: `${appUrl}/api/moderation/callback`,
-        callbackToken: callbackToken(post.id),
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const mediaType = post.media_type === "video" ? "video" : "photo";
+    const r = await checkMedia(post.media_key, mediaType, post.caption, "post");
+    await applyAiDecision(post.id, r.decision, r.reason);
   } catch (err) {
-    await toAdminQueue(post.id, `Could not reach Grok Bot (${(err as Error).message}) — please review manually.`);
+    console.error("[famora] AI check failed:", (err as Error).message);
+    await toAdminQueue(post.id, `AI check failed (${(err as Error).message.slice(0, 120)}) — please review manually.`);
   }
 }
 
@@ -120,7 +81,7 @@ export async function banUser(userId: number) {
   await query(`DELETE FROM sessions WHERE user_id = $1`, [userId]);
 }
 
-/** Step 3: act on the bot's answer. */
+/** Step 2: act on the AI's answer. */
 export async function applyAiDecision(postId: number, decision: AiDecision, reason: string) {
   const post = await queryOne<{ id: number; user_id: number; status: string }>(
     `SELECT id::int, user_id::int, status FROM posts WHERE id = $1`,
@@ -195,44 +156,22 @@ export async function adminReject(postId: number, reason: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Profile photos: sent straight to Grok Bot.
-// While Grok Bot isn't connected (or if it's unsure), new photos wait in the review queue.
+// Profile photos: checked by Claude Haiku straight away.
+// If the AI isn't set up, fails, or isn't sure, the photo waits in the review queue.
 // ---------------------------------------------------------------------------
 
-export function avatarToken(userId: number, photoId: string) {
-  return crypto.createHmac("sha256", callbackSecret()).update(`avatar:${userId}:${photoId}`).digest("hex");
-}
-
-export function verifyAvatarToken(userId: number, photoId: string, token: string) {
-  const expected = Buffer.from(avatarToken(userId, photoId));
-  const given = Buffer.from(token || "");
-  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
-}
-
 export async function sendAvatarForReview(userId: number, photoId: string) {
-  const url = process.env.GROK_BOT_WEBHOOK_URL;
-  const key = process.env.GROK_BOT_WEBHOOK_KEY;
-  if (!url || !key) return; // stays in the review queue
-
-  const appUrl = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  if (!aiCheckEnabled()) return; // stays in the review queue
   try {
-    await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event: "famora.profile_photo",
-        userId,
-        photoId,
-        mediaType: "photo",
-        mediaUrl: absoluteMediaUrl(photoId),
-        caption: "",
-        callbackUrl: `${appUrl}/api/moderation/avatar-callback`,
-        callbackToken: avatarToken(userId, photoId),
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-  } catch {
-    // Grok Bot unreachable: the photo stays in the review queue.
+    const r = await checkMedia(photoId, "photo", "", "profile photo");
+    await applyAvatarDecision(userId, photoId, r.decision, r.reason);
+  } catch (err) {
+    console.error("[famora] AI check failed for profile photo:", (err as Error).message);
+    await query(`UPDATE users SET pending_avatar_note = $2 WHERE id = $1 AND pending_avatar = $3`, [
+      userId,
+      "AI check failed — please review manually.",
+      photoId,
+    ]);
   }
 }
 

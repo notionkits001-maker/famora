@@ -19,7 +19,7 @@ export default async function AdminPage() {
             (SELECT COUNT(*) FROM posts WHERE created_at > NOW() - INTERVAL '1 day')::int AS today,
             (SELECT COUNT(*) FROM users WHERE banned)::int AS banned`,
   );
-  const grokReady = Boolean(process.env.GROK_BOT_WEBHOOK_URL && process.env.GROK_BOT_WEBHOOK_KEY);
+  const aiReady = Boolean(process.env.ANTHROPIC_API_KEY);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 md:py-10">
@@ -27,10 +27,10 @@ export default async function AdminPage() {
       <p className="text-sm text-gray-600">
         Posts and profile photos the AI wasn&apos;t sure about, and posts people reported.
       </p>
-      {!grokReady && (
+      {!aiReady && (
         <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-          Grok Bot isn&apos;t connected yet, so every new post waits here for you. Add GROK_BOT_WEBHOOK_URL and
-          GROK_BOT_WEBHOOK_KEY to turn on automatic checks.
+          The AI check isn&apos;t set up yet, so every new post and profile photo waits here for you. Add
+          ANTHROPIC_API_KEY to turn on automatic checks with Claude Haiku.
         </p>
       )}
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">

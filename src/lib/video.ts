@@ -84,3 +84,37 @@ export async function prepareVideo(
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+
+/**
+ * Small JPG frames for the AI safety check.
+ * Photo -> 1 image. Video -> 5 frames spread across the clip.
+ * Images are resized to at most 1024px wide to keep the check cheap.
+ */
+export async function framesForCheck(key: string, mediaType: "photo" | "video"): Promise<Buffer[]> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "famora-check-"));
+  const input = path.join(tmp, `in${path.extname(key) || ".bin"}`);
+  try {
+    await downloadToFile(key, input);
+    const scale = "scale='min(1024,iw)':-2";
+    const times: number[] = [];
+    if (mediaType === "video") {
+      const seconds = Math.min((await videoSeconds(input)) || 1, MAX_VIDEO_SECONDS);
+      for (let i = 0; i < 5; i++) times.push((seconds * (i + 0.5)) / 5);
+    }
+    const frames: Buffer[] = [];
+    const jobs = mediaType === "video" ? times : [null];
+    for (let i = 0; i < jobs.length; i++) {
+      const out = path.join(tmp, `f${i}.jpg`);
+      const t = jobs[i];
+      await run([
+        "-hide_banner", "-y",
+        ...(t !== null ? ["-ss", t.toFixed(2)] : []),
+        "-i", input, "-frames:v", "1", "-vf", scale, "-q:v", "4", out,
+      ]);
+      if (fs.existsSync(out) && fs.statSync(out).size > 0) frames.push(fs.readFileSync(out));
+    }
+    return frames;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
