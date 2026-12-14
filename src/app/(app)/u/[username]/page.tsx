@@ -39,7 +39,7 @@ export default async function ProfilePage({
             )}
           </div>
           <div className="mt-3 flex gap-6 text-sm">
-            <span><b>{profile.posts}</b> posts</span>
+            <span><b>{profile.posts}</b> moments</span>
             <span><b>{profile.followers}</b> followers</span>
             <span><b>{profile.following}</b> following</span>
           </div>
@@ -58,7 +58,7 @@ export default async function ProfilePage({
 
       <div className="mt-8 flex justify-center gap-12 border-t text-xs font-semibold uppercase tracking-wider">
         <Link href={`/u/${profile.username}`} className={`flex items-center gap-1.5 py-3 ${!showSaved ? "border-t-2 border-black -mt-px" : "text-gray-500"}`}>
-          <GridIcon className="h-4 w-4" /> Posts
+          <GridIcon className="h-4 w-4" /> Moments
         </Link>
         {own && (
           <Link href={`/u/${profile.username}?tab=saved`} className={`flex items-center gap-1.5 py-3 ${showSaved ? "border-t-2 border-black -mt-px" : "text-gray-500"}`}>

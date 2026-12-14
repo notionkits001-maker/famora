@@ -24,7 +24,7 @@ export default function AdminQueue({
   const [error, setError] = useState("");
 
   async function act(postId: number, action: "approve" | "reject" | "ban") {
-    if (action === "ban" && !window.confirm("Ban this user permanently? All their posts will be removed.")) return;
+    if (action === "ban" && !window.confirm("Ban this user permanently? All their moments will be removed.")) return;
     setBusy(postId);
     setError("");
     try {
