@@ -69,7 +69,6 @@ export function SignupForm({ cities }: { cities: string[] }) {
   return (
     <form onSubmit={submit} className="w-full max-w-sm space-y-3 rounded-2xl border border-gray-200 bg-white p-6">
       <h1 className="text-xl font-bold">Create your account</h1>
-      <p className="text-sm text-gray-600">Famora is for people aged 18 and over.</p>
       <input className={input} placeholder="Username" autoComplete="username" value={form.username} onChange={set("username")} />
       <input className={input} type="email" placeholder="Email" autoComplete="email" value={form.email} onChange={set("email")} />
       <input className={input} type="password" placeholder="Password (8+ characters)" autoComplete="new-password" value={form.password} onChange={set("password")} />
