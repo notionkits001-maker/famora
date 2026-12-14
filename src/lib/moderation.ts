@@ -2,6 +2,8 @@ import "server-only";
 import { query, queryOne } from "./db";
 import { APPROVALS_TO_TRUST } from "./config";
 import { aiCheckEnabled, checkMedia, type AiDecision } from "./ai-check";
+import { GO_LIVE_SQL } from "./moments";
+import { deleteStored } from "./storage";
 
 /**
  * Moderation flow
@@ -93,7 +95,7 @@ export async function applyAiDecision(postId: number, decision: AiDecision, reas
   if (decision === "SAFE") {
     if (post.status === "pending") {
       await query(
-        `UPDATE posts SET status = 'live', published_at = NOW(), moderation_note = $2 WHERE id = $1`,
+        `UPDATE posts SET ${GO_LIVE_SQL}, moderation_note = $2 WHERE id = $1`,
         [postId, `AI: ${reason}`],
       );
       await countApproval(post.user_id);
@@ -130,9 +132,9 @@ export async function adminApprove(postId: number) {
   );
   if (!post) return;
   await query(
-    `UPDATE posts SET status = 'live', human_approved = TRUE, needs_admin = FALSE,
-            published_at = COALESCE(published_at, NOW()), moderation_note = 'Approved by admin'
-      WHERE id = $1`,
+    `UPDATE posts SET ${GO_LIVE_SQL}, human_approved = TRUE, needs_admin = FALSE,
+            moderation_note = 'Approved by admin'
+      WHERE id = $1 AND status IN ('pending', 'paused', 'live')`,
     [postId],
   );
   if (post.status === "pending") {
@@ -185,11 +187,29 @@ export async function applyAvatarDecision(userId: number, photoId: string, decis
   if (!u || u.pending_avatar !== photoId) return; // already handled or replaced by a newer photo
 
   if (decision === "SAFE") {
-    await query(
-      `UPDATE users SET avatar_url = pending_avatar, pending_avatar = '', pending_avatar_note = '' WHERE id = $1`,
-      [userId],
-    );
+    await approveAvatar(userId);
     return;
   }
   await query(`UPDATE users SET pending_avatar_note = $2 WHERE id = $1`, [userId, `AI: ${decision} — ${reason}`]);
+}
+
+/** Show the new profile photo and delete the old one from storage. */
+export async function approveAvatar(userId: number) {
+  const u = await queryOne<{ avatar_url: string; pending_avatar: string }>(
+    `SELECT avatar_url, pending_avatar FROM users WHERE id = $1`,
+    [userId],
+  );
+  if (!u || !u.pending_avatar) return;
+  await query(
+    `UPDATE users SET avatar_url = pending_avatar, pending_avatar = '', pending_avatar_note = '' WHERE id = $1`,
+    [userId],
+  );
+  if (u.avatar_url && u.avatar_url !== u.pending_avatar) await deleteStored(u.avatar_url);
+}
+
+/** Throw away a waiting profile photo and delete its file. */
+export async function rejectAvatar(userId: number) {
+  const u = await queryOne<{ pending_avatar: string }>(`SELECT pending_avatar FROM users WHERE id = $1`, [userId]);
+  await query(`UPDATE users SET pending_avatar = '', pending_avatar_note = '' WHERE id = $1`, [userId]);
+  if (u?.pending_avatar) await deleteStored(u.pending_avatar);
 }

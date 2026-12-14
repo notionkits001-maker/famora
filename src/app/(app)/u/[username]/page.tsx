@@ -70,7 +70,7 @@ export default async function ProfilePage({
       <PostGrid
         posts={posts}
         showStats={own && !showSaved}
-        empty={showSaved ? "Posts you save will show up here." : own ? "Share your first photo or video!" : "No posts yet."}
+        empty={showSaved ? "Moments you save show up here until they end." : own ? "Share your first moment!" : "No moments right now."}
       />
     </div>
   );

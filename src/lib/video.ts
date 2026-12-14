@@ -48,7 +48,7 @@ export async function videoSeconds(file: string): Promise<number> {
 export async function prepareVideo(
   key: string,
   userId: number,
-): Promise<{ key: string; trimmed: boolean; seconds: number }> {
+): Promise<{ key: string; trimmed: boolean; seconds: number; size?: number }> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "famora-"));
   const ext = path.extname(key) || ".mp4";
   const input = path.join(tmp, `in${ext}`);
@@ -73,10 +73,9 @@ export async function prepareVideo(
     }
 
     const contentType = webm ? "video/webm" : "video/mp4";
-    const newKey = newMediaKey(userId, contentType);
-    await uploadFromFile(newKey, output, contentType);
+    const stored = await uploadFromFile(newMediaKey(userId, contentType), output, contentType);
     await deleteStored(key); // don't pay to store the long original
-    return { key: newKey, trimmed: true, seconds };
+    return { key: stored, trimmed: true, seconds, size: fs.statSync(output).size };
   } catch (err) {
     console.error("[famora] video check failed, keeping original:", (err as Error).message);
     return { key, trimmed: false, seconds: 0 };

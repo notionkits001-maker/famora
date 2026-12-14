@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { PostView } from "@/lib/feed";
-import { api, compact, timeAgo } from "@/lib/client";
+import { api, compact, timeAgo, timeLeft } from "@/lib/client";
 import { MAX_VIDEO_SECONDS } from "@/lib/config";
 import Avatar from "./Avatar";
 import { BookmarkIcon, CommentIcon, FlagIcon, HeartIcon, MuteIcon, PlayIcon, ShareIcon } from "./Icons";
@@ -37,6 +37,8 @@ export default function PostCard({
   const completeSent = useRef(false);
 
   const [active, setActive] = useState(false);
+  // Only load a video when it is on screen or the next one down (saves data and storage transfer).
+  const [near, setNear] = useState(false);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(preferMuted);
   const [liked, setLiked] = useState(post.likedByMe);
@@ -71,7 +73,14 @@ export default function PostCard({
       threshold: [0, 0.7, 1],
     });
     io.observe(el);
-    return () => io.disconnect();
+    const nearIo = new IntersectionObserver(([e]) => setNear(e.isIntersecting), {
+      rootMargin: "0px 0px 100% 0px",
+    });
+    nearIo.observe(el);
+    return () => {
+      io.disconnect();
+      nearIo.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -207,17 +216,22 @@ export default function PostCard({
         {post.mediaType === "video" ? (
           <video
             ref={video}
-            src={post.mediaUrl}
+            src={near || active ? post.mediaUrl : undefined}
+            poster={post.thumbUrl || undefined}
             className="absolute inset-0 h-full w-full object-contain"
             loop
             playsInline
             muted={muted}
-            preload="metadata"
+            preload={near || active ? "auto" : "none"}
             onClick={togglePlay}
             onTimeUpdate={onTimeUpdate}
           />
         ) : (
-          <img src={post.mediaUrl} alt={post.caption || "Photo"} className="absolute inset-0 h-full w-full object-contain" />
+          <img
+            src={near || active ? post.mediaUrl : post.thumbUrl || undefined}
+            alt={post.caption || "Photo"}
+            className="absolute inset-0 h-full w-full object-contain"
+          />
         )}
 
         {post.mediaType === "video" && paused && (
@@ -255,7 +269,7 @@ export default function PostCard({
                 {following ? "Following" : "Follow"}
               </button>
             )}
-            <span className="ml-auto text-xs text-white/70">{timeAgo(post.createdAt)}</span>
+            <span className="ml-auto text-xs text-white/70">{timeLeft(post.expiresAt) || timeAgo(post.createdAt)}</span>
           </div>
           {post.caption && <p className="mt-2 text-sm whitespace-pre-line line-clamp-3">{post.caption}</p>}
           <p className="mt-1 text-xs text-white/60">📍 {post.city}</p>

@@ -29,3 +29,25 @@ export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 
 export const SESSION_DAYS = 30;
+
+// ---------------------------------------------------------------------------
+// Moments: every photo/video disappears after this many hours (and its file is deleted).
+// ---------------------------------------------------------------------------
+export const MOMENT_HOURS = 24;
+// Most moments one person can post per day (stops spam from filling storage). 0 = no limit.
+export const MAX_MOMENTS_PER_DAY = 10;
+
+// ---------------------------------------------------------------------------
+// Free-plan safety meter (Vercel Blob Hobby limits). Famora pauses new video uploads
+// before a limit is reached, so the free plan never gets blocked.
+// ---------------------------------------------------------------------------
+export const FREE_STORAGE_MB = Number(process.env.FREE_STORAGE_MB || 1024); // 1 GB stored
+export const FREE_UPLOADS_PER_MONTH = Number(process.env.FREE_UPLOADS_PER_MONTH || 2000); // uploads ("advanced operations")
+export const FREE_TRANSFER_GB = Number(process.env.FREE_TRANSFER_GB || 10); // data sent to viewers per month
+export const PAUSE_VIDEOS_AT = 0.9; // pause video uploads at 90% of any limit
+export const PAUSE_PHOTOS_AT = 0.97; // pause photo uploads at 97%
+
+// Phone-side shrinking targets.
+export const VIDEO_MAX_SIDE = 720; // longest side of the shrunk video, in pixels (720p)
+export const VIDEO_BITRATE = 1_000_000; // ~1 Mbps -> a 30s moment is about 4 MB
+export const PHOTO_MAX_SIDE = 1080;

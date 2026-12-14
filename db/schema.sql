@@ -118,3 +118,22 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications (user_id, created_at DESC);
+
+-- Moments (24-hour posts), file tracking and the free-plan meter.
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS media_bytes BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS thumb TEXT NOT NULL DEFAULT '';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS file_deleted BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS posts_expiry_idx ON posts (expires_at) WHERE NOT file_deleted;
+
+CREATE TABLE IF NOT EXISTS upload_log (
+  id          BIGSERIAL PRIMARY KEY,
+  user_id     BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  kind        TEXT NOT NULL,            -- moment | avatar | trim
+  bytes       BIGINT NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS upload_log_time_idx ON upload_log (created_at);
+-- Older live posts without an expiry become 24-hour moments from when they went live.
+UPDATE posts SET expires_at = COALESCE(published_at, created_at) + INTERVAL '24 hours'
+ WHERE expires_at IS NULL AND status = 'live';

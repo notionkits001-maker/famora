@@ -41,11 +41,11 @@ export default function Feed({ initial, viewerId }: { initial: PostView[]; viewe
   if (posts.length === 0) {
     return (
       <div className="flex h-[calc(100dvh-6.5rem)] md:h-dvh flex-col items-center justify-center gap-4 p-8 text-center">
-        <h2 className="text-2xl font-bold">Nothing here yet</h2>
+        <h2 className="text-2xl font-bold">No moments right now</h2>
         <p className="max-w-sm text-gray-600">
-          Famora is just getting started in your city. Be one of the first creators — your post gets a fair chance to be seen.
+          Famora is just getting started in your city. Be one of the first — share a moment and everyone in Famora sees it.
         </p>
-        <Link href="/upload" className="rounded-xl brand-gradient px-6 py-3 font-semibold text-white">Post your first video</Link>
+        <Link href="/upload" className="rounded-xl brand-gradient px-6 py-3 font-semibold text-white">Share a moment</Link>
       </div>
     );
   }

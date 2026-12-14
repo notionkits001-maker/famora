@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import type { PostView } from "@/lib/feed";
-import { api, compact } from "@/lib/client";
+import { api, compact, timeLeft } from "@/lib/client";
 
 const STATUS_TEXT: Record<string, string> = {
   live: "Live",
@@ -17,7 +17,7 @@ export default function PostStats({ post }: { post: PostView }) {
   const watched = post.impressions ? Math.round((post.completions / post.impressions) * 100) : 0;
 
   async function remove() {
-    if (!window.confirm("Delete this post? This can't be undone.")) return;
+    if (!window.confirm("Delete this moment? This can't be undone.")) return;
     await api(`/api/posts/${post.id}`, undefined, "DELETE");
     router.push(`/u/${post.author.username}`);
     router.refresh();
@@ -25,8 +25,11 @@ export default function PostStats({ post }: { post: PostView }) {
 
   return (
     <aside className="mx-4 my-4 rounded-2xl border border-gray-200 p-5 md:mx-0 md:w-72">
-      <h2 className="font-bold">Your post stats</h2>
-      <p className="mt-1 text-sm text-gray-600">{STATUS_TEXT[post.status] || post.status}</p>
+      <h2 className="font-bold">Your moment stats</h2>
+      <p className="mt-1 text-sm text-gray-600">
+        {STATUS_TEXT[post.status] || post.status}
+        {post.status === "live" && post.expiresAt ? ` · ${timeLeft(post.expiresAt)}` : ""}
+      </p>
       {post.status === "rejected" && post.moderationNote && (
         <p className="mt-1 text-xs text-red-600">{post.moderationNote}</p>
       )}
@@ -48,10 +51,10 @@ export default function PostStats({ post }: { post: PostView }) {
       </div>
 
       {post.status === "live" && (
-        <p className="mt-5 text-xs text-gray-500">Your post is being shown to everyone on Famora.</p>
+        <p className="mt-5 text-xs text-gray-500">Your moment is being shown to everyone on Famora until it disappears.</p>
       )}
 
-      <button onClick={remove} className="mt-6 text-sm font-semibold text-red-600">Delete post</button>
+      <button onClick={remove} className="mt-6 text-sm font-semibold text-red-600">Delete moment</button>
     </aside>
   );
 }

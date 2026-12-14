@@ -3,7 +3,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, uploadWithProgress } from "@/lib/client";
+import { api } from "@/lib/client";
+import { uploadFile } from "@/lib/upload-client";
+import { shrinkPhoto } from "@/lib/shrink";
 import { MAX_PHOTO_MB, PHOTO_TYPES } from "@/lib/config";
 import Avatar from "./Avatar";
 
@@ -45,12 +47,9 @@ export default function SettingsForm(props: {
     try {
       let avatarKey: string | undefined;
       if (photo) {
-        const start = await api<{ key: string; upload: { url: string; headers: Record<string, string> } }>(
-          "/api/upload/start",
-          { contentType: photo.type, size: photo.size },
-        );
-        await uploadWithProgress(start.upload.url, photo, start.upload.headers, () => {});
-        avatarKey = start.key;
+        const small = await shrinkPhoto(photo);
+        const up = await uploadFile(small, "avatar", () => {});
+        avatarKey = up.key;
       }
       const r = await api<{ avatarPending: boolean }>("/api/profile", { displayName, bio, website, avatarKey });
       setMsg(r.avatarPending ? "Saved! Your new photo will appear once it passes the safety check." : "Saved!");

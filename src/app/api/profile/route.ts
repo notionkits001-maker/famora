@@ -1,7 +1,8 @@
 import { after } from "next/server";
 import { query } from "@/lib/db";
 import { sendAvatarForReview } from "@/lib/moderation";
-import { isSafeKey, storedSize } from "@/lib/storage";
+import { confirmStored, ownsKey } from "@/lib/storage";
+import { logUpload } from "@/lib/moments";
 import { fail, ok, readJson, requireUser } from "@/lib/http";
 
 /** Edit your own profile. */
@@ -19,10 +20,12 @@ export async function POST(req: Request) {
   // New profile photos are checked by the AI (Claude Haiku) before anyone sees them.
   let pendingAvatar: string | null = null;
   if (body.avatarKey) {
-    if (!isSafeKey(body.avatarKey) || !body.avatarKey.startsWith(`u${user.id}/`) || !/\.(jpg|png|webp)$/.test(body.avatarKey))
+    if (!ownsKey(body.avatarKey, user.id) || !/\.(jpg|png|webp)$/.test(body.avatarKey))
       return fail("Profile photo must be a JPG, PNG or WEBP image.");
-    if ((await storedSize(body.avatarKey)) === null) return fail("Photo didn't finish uploading.");
-    pendingAvatar = body.avatarKey;
+    const file = await confirmStored(body.avatarKey);
+    if (!file) return fail("Photo didn't finish uploading.");
+    pendingAvatar = file.stored;
+    await logUpload(user.id, "avatar", file.size);
   }
 
   await query(

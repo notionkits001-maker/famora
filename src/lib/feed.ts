@@ -2,6 +2,7 @@ import "server-only";
 import { query, queryOne } from "./db";
 import { mediaUrl } from "./storage";
 import { MILESTONES, REPORTS_TO_PAUSE, REPORT_RATE_TO_PAUSE } from "./config";
+import { ACTIVE_SQL } from "./moments";
 
 // ---------------------------------------------------------------------------
 // Shapes sent to the website
@@ -11,6 +12,8 @@ export interface PostView {
   id: number;
   mediaType: "photo" | "video";
   mediaUrl: string;
+  thumbUrl: string;
+  expiresAt: string | null;
   caption: string;
   city: string;
   status: string;
@@ -38,6 +41,8 @@ interface PostRow {
   id: number;
   media_type: "photo" | "video";
   media_key: string;
+  thumb: string;
+  expires_at: string | Date | null;
   caption: string;
   city: string;
   status: string;
@@ -61,8 +66,8 @@ interface PostRow {
 
 /** Columns for a post; $1 must be the viewer's user id (or 0 when logged out). */
 const POST_SELECT = `
-  SELECT p.id::int, p.media_type, p.media_key, p.caption, p.city, p.status, p.moderation_note,
-         p.created_at, p.impressions, p.completions, p.likes_count,
+  SELECT p.id::int, p.media_type, p.media_key, p.thumb, p.expires_at, p.caption, p.city, p.status,
+         p.moderation_note, p.created_at, p.impressions, p.completions, p.likes_count,
          p.comments_count, p.saves_count, p.shares_count,
          EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1) AS liked_by_me,
          EXISTS (SELECT 1 FROM saves s WHERE s.post_id = p.id AND s.user_id = $1) AS saved_by_me,
@@ -75,6 +80,8 @@ function toView(r: PostRow): PostView {
     id: r.id,
     mediaType: r.media_type,
     mediaUrl: mediaUrl(r.media_key),
+    thumbUrl: r.thumb || "",
+    expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null,
     caption: r.caption,
     city: r.city,
     status: r.status,
@@ -111,7 +118,7 @@ function toView(r: PostRow): PostView {
 export async function getFeed(viewerId: number, limit = 10): Promise<PostView[]> {
   const fresh = await query<PostRow>(
     `${POST_SELECT}
-      WHERE p.status = 'live' AND u.banned = FALSE AND p.user_id <> $1
+      WHERE ${ACTIVE_SQL} AND u.banned = FALSE AND p.user_id <> $1
         AND NOT EXISTS (SELECT 1 FROM views v WHERE v.post_id = p.id AND v.user_id = $1)
       ORDER BY p.published_at DESC NULLS LAST
       LIMIT $2`,
@@ -122,7 +129,7 @@ export async function getFeed(viewerId: number, limit = 10): Promise<PostView[]>
   const exclude = fresh.map((r) => r.id);
   const filler = await query<PostRow>(
     `${POST_SELECT}
-      WHERE p.status = 'live' AND u.banned = FALSE AND p.user_id <> $1
+      WHERE ${ACTIVE_SQL} AND u.banned = FALSE AND p.user_id <> $1
         AND NOT (p.id = ANY($2::bigint[]))
       ORDER BY p.published_at DESC NULLS LAST
       LIMIT $3`,
@@ -141,10 +148,10 @@ async function notify(userId: number, kind: string, message: string, postId?: nu
 /** Record that a viewer saw a post (counted once per person). */
 export async function recordView(postId: number, viewerId: number, completed: boolean) {
   const post = await queryOne<{ user_id: number; status: string }>(
-    `SELECT user_id::int, status FROM posts WHERE id = $1`,
+    `SELECT p.user_id::int, p.status FROM posts p WHERE p.id = $1 AND ${ACTIVE_SQL}`,
     [postId],
   );
-  if (!post || post.status !== "live" || post.user_id === viewerId) return;
+  if (!post || post.user_id === viewerId) return;
 
   const existing = await queryOne<{ completed: boolean }>(
     `SELECT completed FROM views WHERE post_id = $1 AND user_id = $2`,
@@ -296,14 +303,16 @@ export async function toggleFollow(followerId: number, followeeId: number) {
 export async function getPost(postId: number, viewerId: number, isAdmin = false) {
   const row = await queryOne<PostRow & { owner: boolean }>(`${POST_SELECT} WHERE p.id = $2`, [viewerId, postId]);
   if (!row) return null;
-  const visible = row.status === "live" || row.author_id === viewerId || isAdmin;
+  const live = row.status === "live" && (!row.expires_at || new Date(row.expires_at).getTime() > Date.now());
+  const ownOrAdmin = row.author_id === viewerId || isAdmin;
+  const visible = live || (ownOrAdmin && ["pending", "paused", "live"].includes(row.status));
   return visible ? toView(row) : null;
 }
 
 export async function getUserPosts(userId: number, viewerId: number) {
   const own = userId === viewerId;
   const rows = await query<PostRow>(
-    `${POST_SELECT} WHERE p.user_id = $2 ${own ? "AND p.status <> 'removed'" : "AND p.status = 'live'"}
+    `${POST_SELECT} WHERE p.user_id = $2 ${own ? `AND (${ACTIVE_SQL} OR p.status IN ('pending', 'paused'))` : `AND ${ACTIVE_SQL}`}
       ORDER BY p.created_at DESC LIMIT 120`,
     [viewerId, userId],
   );
@@ -313,7 +322,7 @@ export async function getUserPosts(userId: number, viewerId: number) {
 export async function getSavedPosts(userId: number) {
   const rows = await query<PostRow>(
     `${POST_SELECT} JOIN saves sv ON sv.post_id = p.id AND sv.user_id = $1
-      WHERE p.status = 'live' ORDER BY sv.created_at DESC LIMIT 120`,
+      WHERE ${ACTIVE_SQL} ORDER BY sv.created_at DESC LIMIT 120`,
     [userId],
   );
   return rows.map(toView);
@@ -322,8 +331,7 @@ export async function getSavedPosts(userId: number) {
 export async function getExplore(viewerId: number) {
   const rows = await query<PostRow>(
     `${POST_SELECT}
-      WHERE p.status = 'live' AND u.banned = FALSE
-        AND p.published_at > NOW() - INTERVAL '30 days'
+      WHERE ${ACTIVE_SQL} AND u.banned = FALSE
       ORDER BY (p.completions + p.likes_count + 2 * p.saves_count + 3 * p.shares_count)::float
                  / GREATEST(p.impressions, 10) DESC,
                p.published_at DESC
@@ -360,7 +368,7 @@ export async function getLeaderboard(city: string) {
        JOIN posts p ON p.id = v.post_id
        JOIN users u ON u.id = p.user_id
       WHERE v.created_at > NOW() - INTERVAL '7 days'
-        AND p.city = $1 AND p.status = 'live' AND u.banned = FALSE
+        AND p.city = $1 AND p.status IN ('live', 'expired') AND u.banned = FALSE
       GROUP BY u.id
       ORDER BY views DESC, completed DESC
       LIMIT 50`,
@@ -385,7 +393,7 @@ export async function getProfile(username: string, viewerId: number) {
     followed_by_me: boolean;
   }>(
     `SELECT u.id::int, u.username, u.display_name, u.bio, u.website, u.avatar_url, u.city, u.trust_level,
-            (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = u.id AND p.status = 'live') AS posts,
+            (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = u.id AND ${ACTIVE_SQL}) AS posts,
             (SELECT COUNT(*)::int FROM follows f WHERE f.followee_id = u.id) AS followers,
             (SELECT COUNT(*)::int FROM follows f WHERE f.follower_id = u.id) AS following,
             EXISTS (SELECT 1 FROM follows f WHERE f.followee_id = u.id AND f.follower_id = $2) AS followed_by_me
@@ -398,8 +406,8 @@ export async function getProfile(username: string, viewerId: number) {
 
 export async function getAdminQueue() {
   const rows = await query<PostRow & { reports_count: number; ai_decision: string; email: string; strikes: number }>(
-    `SELECT p.id::int, p.media_type, p.media_key, p.caption, p.city, p.status, p.moderation_note,
-            p.created_at, p.impressions, p.completions, p.likes_count,
+    `SELECT p.id::int, p.media_type, p.media_key, p.thumb, p.expires_at, p.caption, p.city, p.status,
+            p.moderation_note, p.created_at, p.impressions, p.completions, p.likes_count,
             p.comments_count, p.saves_count, p.shares_count, p.reports_count, p.ai_decision,
             FALSE AS liked_by_me, FALSE AS saved_by_me, FALSE AS following_author,
             u.id::int AS author_id, u.username, u.display_name, u.avatar_url, u.trust_level,
@@ -415,4 +423,13 @@ export async function getAdminQueue() {
     authorEmail: r.email,
     authorStrikes: r.strikes,
   }));
+}
+
+/** True if a post existed but its 24-hour moment is over. */
+export async function isExpiredMoment(postId: number) {
+  const r = await queryOne<{ expired: boolean }>(
+    `SELECT (status = 'expired' OR (status = 'live' AND expires_at <= NOW())) AS expired FROM posts WHERE id = $1`,
+    [postId],
+  );
+  return Boolean(r?.expired);
 }

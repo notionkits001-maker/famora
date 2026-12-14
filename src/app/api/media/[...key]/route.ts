@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { LOCAL_DIR, isSafeKey } from "@/lib/storage";
+import { CACHE_SECONDS, LOCAL_DIR, isSafeKey } from "@/lib/storage";
 
 const TYPES: Record<string, string> = {
   jpg: "image/jpeg",
@@ -40,11 +40,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ key: string[] }
         "Content-Length": String(buf.length),
         "Content-Range": `bytes ${start}-${end}/${size}`,
         "Accept-Ranges": "bytes",
+        "Cache-Control": `public, max-age=${CACHE_SECONDS}`,
       },
     });
   }
 
   return new Response(fs.readFileSync(file), {
-    headers: { "Content-Type": type, "Content-Length": String(size), "Accept-Ranges": "bytes" },
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(size),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": `public, max-age=${CACHE_SECONDS}`,
+    },
   });
 }

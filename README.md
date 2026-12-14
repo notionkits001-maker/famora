@@ -11,12 +11,13 @@ This is the first website version (the MVP): a mobile-first web app that works o
 | Area | Features |
 |---|---|
 | Accounts | Our own login system (username/email + password), 18+ date-of-birth check, city, sessions that last 30 days |
-| Posting | Upload photos (10 MB) and videos (up to 100 MB). Longer videos are **automatically cut to the first 30 seconds** and the long original is deleted, to save storage |
-| Feed | Full-screen swipe feed. At launch every post is shown to everybody: posts you haven't seen yet come first, newest first |
+| Moments | Everything is a **Moment**: a photo or a video (up to 30 seconds) that everyone can see and that **disappears after 24 hours**. Its file is deleted from storage automatically. Up to 10 moments per person per day |
+| Phone shrinking | The phone shrinks videos (720p, about 1 Mbps, first 30 seconds: a 30-second moment is about 4 MB) and photos (1080px JPEG) **before** uploading, and makes a tiny preview picture for grids. If a phone can't shrink a video, the original is uploaded and the server cuts it to 30 seconds |
+| Feed | Full-screen swipe feed. Every moment is shown to everybody: moments you haven't seen yet come first, newest first. Only the video on screen and the next one are loaded |
 | Interactions | Like, comment, save, share, follow, report |
 | Safety | Claude Haiku (AI) checks every upload and every new profile photo in a few seconds. The AI **never removes anything, gives strikes, or messages users**: anything it flags is hidden and waits in your review queue · 3 reports pause a post · only posts **you** reject count as strikes. Strikes **never ban anyone automatically**; only your Ban button does |
 | Pages | Profile (posts, saved, stats), Explore + people search, Notifications, City leaderboard, Edit profile, Community rules |
-| Admin | Review queue with Approve / Reject / Ban, plus quick numbers |
+| Admin | Review queue with Approve / Reject / Ban, quick numbers, and a **free storage meter**. Video uploads pause by themselves at 90% of the free limits and photo uploads at 97%, so the free plan is never exceeded |
 
 ---
 
@@ -35,55 +36,32 @@ Open **http://localhost:3000**, sign up with the email you put in `ADMIN_EMAILS`
 
 While testing:
 - The database is built in, so there's nothing to install. Data is saved in the `.data` folder.
-- Photos and videos are saved in `.data/uploads` (no Cloudflare needed yet).
+- Photos and videos are saved in `.data/uploads` (no Vercel Blob or Cloudflare needed).
 - The AI check isn't set up (no `ANTHROPIC_API_KEY`), so **every new post and profile photo waits in your Review queue** (shield icon). Approve it and it goes live.
 
 > The built-in database is for testing only. Stop the app with Ctrl+C (don't force-kill it), or recent changes may be lost. Use real PostgreSQL when you go live.
 
 ---
 
-## 2. Going live: what you need
+## 2. Going live (free testing setup)
 
-| What | Suggested service | Rough cost at launch |
+| What | Service | Cost |
 |---|---|---|
-| Website hosting | Railway, Render, or a small VPS with servers in Mumbai | ₹500–₹2,000/month |
-| Database | PostgreSQL from Neon, Supabase, Railway, or your host | free tier → ₹1,000/month |
-| Photo/video storage | Cloudflare R2 | under ₹500/month at launch |
-| Moderation | Claude Haiku via Anthropic API | about $0.40 per 1,000 video checks (estimate) |
-| Domain | famora.in / famora.app | ₹800–₹1,500/year |
+| Website hosting | Vercel **Hobby** | free |
+| Database | Neon **Free** (Singapore) | free |
+| Photo/video storage | Vercel **Blob** on Hobby (1 GB stored, 10 GB sent per month) | free. On Hobby, Vercel **blocks** uploads when a free limit is hit instead of charging |
+| Moderation | Claude Haiku via Anthropic API | about $0.40 per 1,000 video checks (estimate), paid from your Anthropic credit |
 
-Then set these in your host's environment settings (see `.env.example` for each one):
-`APP_URL`, `DATABASE_URL`, `DATABASE_SSL`, `ADMIN_EMAILS`, the `R2_…` values, `ANTHROPIC_API_KEY`, `REVIEW_AI_APPROVALS`.
-
-Build and start commands:
-
-```bash
-npm install
-npm run build
-npm start
-```
+Environment settings (see `.env.example`): `DATABASE_URL` (added by Neon), `BLOB_READ_WRITE_TOKEN` (added when you create a Blob store and connect it to the project), `ADMIN_EMAILS`, `ANTHROPIC_API_KEY`, `REVIEW_AI_APPROVALS`.
 
 The database tables are created automatically the first time the app starts.
 
 ---
 
-## 3. Set up Cloudflare R2 (storage)
+## 3. Storage options
 
-1. In the Cloudflare dashboard, go to **R2** and create a bucket called `famora-media`.
-2. **Settings → Public access:** connect a custom domain (e.g. `media.famora.in`) or turn on the `r2.dev` address. Put that address in `R2_PUBLIC_URL`.
-3. **Manage R2 API tokens → Create token** with *Object Read & Write* on that bucket. Copy the Access Key ID, Secret Access Key, and your Account ID into `.env`.
-4. **Bucket → Settings → CORS policy.** Add this so phones can upload straight to R2 (replace the domain with yours):
-
-```json
-[
-  {
-    "AllowedOrigins": ["https://famora.in"],
-    "AllowedMethods": ["PUT", "GET", "HEAD"],
-    "AllowedHeaders": ["Content-Type"],
-    "MaxAgeSeconds": 3600
-  }
-]
-```
+- **Vercel Blob (used now):** in Vercel, open the project → **Storage → Create → Blob**, connect it to the project, then redeploy. Nothing else to set.
+- **Cloudflare R2 (later, when Famora grows):** set the `R2_…` values instead of `BLOB_READ_WRITE_TOKEN`. R2 can charge your card once you pass its free tier, so only switch when you are ready to pay. Add a CORS policy on the bucket allowing `PUT, GET, HEAD` with header `Content-Type` from your website address.
 
 ---
 
@@ -107,11 +85,11 @@ How it works: right after every upload and every new profile photo, Famora sends
 
 ## 5. Video cutting
 
-Videos longer than 30 seconds are cut on the server with **ffmpeg**, which comes with the project (the `ffmpeg-static` package), so there's nothing to install. The cut copies the video without re-encoding, so it takes about a second and keeps the quality. If a host ever blocks the bundled ffmpeg, install ffmpeg on the server and set `FFMPEG_PATH`. Even if cutting fails, the player still stops at 30 seconds.
+Phones shrink and cut videos themselves before uploading. If a phone can't (old browser, or no sound encoder), videos longer than 30 seconds are cut on the server with **ffmpeg**, which comes with the project (the `ffmpeg-static` package), so there's nothing to install. The cut copies the video without re-encoding, so it takes about a second and keeps the quality. If a host ever blocks the bundled ffmpeg, install ffmpeg on the server and set `FFMPEG_PATH`. Even if cutting fails, the player still stops at 30 seconds.
 
 ## 6. Changing the rules
 
-All the main numbers are in **`src/lib/config.ts`**: cities, report limits, upload sizes and video length, and the minimum age.
+All the main numbers are in **`src/lib/config.ts`**: cities, report limits, upload sizes and video length, the minimum age, how long a moment lasts, moments per day, shrinking sizes, the free limits and when uploads pause.
 
 ---
 
@@ -124,7 +102,9 @@ src/lib/feed.ts               feed, views, likes, comments, reports, leaderboard
 src/lib/moderation.ts         AI decisions, review queue, strikes, bans
 src/lib/ai-check.ts           Claude Haiku safety check (frames + caption → SAFE / UNSAFE / UNSURE)
 src/lib/auth.ts               login system
-src/lib/storage.ts            Cloudflare R2 / local file storage
+src/lib/storage.ts            Vercel Blob / Cloudflare R2 / local file storage
+src/lib/moments.ts            24-hour moments, file clean-up, daily limit, storage meter
+src/lib/shrink.ts             phone-side shrinking of videos and photos, preview pictures
 src/app/(app)/...             logged-in pages (feed, upload, profile, admin…)
 src/app/(auth)/...            login, signup, community rules
 src/app/api/...               backend endpoints
@@ -136,7 +116,7 @@ src/app/api/...               backend endpoints
 
 - **Password reset by email**: needs an email service (e.g. Resend or Amazon SES)
 - **Blocking re-uploads of removed videos** (fingerprinting): needs ffmpeg on the server
-- **Video compression** (smaller files, faster on slow 4G): re-encoding on the server, or in the Android app later
+- **Part 2 engagement features**: text moments, polls, challenges, streaks, invites
 - **Login rate limiting** (stops password guessing): add before a big launch
 - **Fair-chance levels** (300 → 3,000 → 30,000 viewers) once there are enough users
 - **Push notifications**, Stories, DMs, sounds/music, Android app

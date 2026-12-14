@@ -53,3 +53,13 @@ export function timeAgo(iso: string) {
   if (d < 7) return `${d}d`;
   return `${Math.floor(d / 7)}w`;
 }
+
+/** "⏳ 5h left" for a moment that is still live, or "" if it has no end time. */
+export function timeLeft(expiresAt: string | null | undefined): string {
+  if (!expiresAt) return "";
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  if (ms <= 0) return "Ended";
+  const h = Math.floor(ms / 3_600_000);
+  if (h >= 1) return `⏳ ${h}h left`;
+  return `⏳ ${Math.max(1, Math.floor(ms / 60_000))}m left`;
+}

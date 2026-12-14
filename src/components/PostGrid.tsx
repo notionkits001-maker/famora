@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import type { PostView } from "@/lib/feed";
-import { compact } from "@/lib/client";
+import { compact, timeLeft } from "@/lib/client";
 import { EyeIcon, HeartIcon, PlayIcon } from "./Icons";
 
 const STATUS: Record<string, string> = {
@@ -16,10 +16,10 @@ export default function PostGrid({ posts, showStats = false, empty }: { posts: P
     <div className="grid grid-cols-3 gap-0.5 md:gap-1">
       {posts.map((p) => (
         <Link key={p.id} href={`/p/${p.id}`} className="group relative aspect-[3/4] overflow-hidden bg-gray-900">
-          {p.mediaType === "video" ? (
-            <video src={`${p.mediaUrl}#t=0.1`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
+          {p.thumbUrl || p.mediaType === "photo" ? (
+            <img src={p.thumbUrl || p.mediaUrl} alt={p.caption || "Moment"} className="h-full w-full object-cover" loading="lazy" />
           ) : (
-            <img src={p.mediaUrl} alt={p.caption || "Post"} className="h-full w-full object-cover" loading="lazy" />
+            <video src={`${p.mediaUrl}#t=0.1`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
           )}
           {p.mediaType === "video" && <PlayIcon className="absolute right-1.5 top-1.5 h-5 w-5 text-white drop-shadow" />}
           {STATUS[p.status] && (
@@ -32,6 +32,9 @@ export default function PostGrid({ posts, showStats = false, empty }: { posts: P
               <span className="flex items-center gap-1"><EyeIcon className="h-4 w-4" />{compact(p.impressions)}</span>
             )}
             <span className="flex items-center gap-1"><HeartIcon className="h-4 w-4" />{compact(p.likes)}</span>
+            {p.status === "live" && p.expiresAt && (
+              <span className="ml-auto text-[10px] font-medium text-white/80">{timeLeft(p.expiresAt).replace("⏳ ", "")}</span>
+            )}
           </div>
         </Link>
       ))}
